@@ -89,13 +89,26 @@ app.get("/import", async (req, res) => {
     const cm = finalUrl.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
     const center = cm ? [parseFloat(cm[1]), parseFloat(cm[2])] : null;
 
-    /* nevek kinyerése: a lista elemeinek aria-label-je általában a hely neve */
-    let names = await page.$$eval(
-      '[role="feed"] [role="article"], [role="feed"] a[aria-label]',
-      els => els.map(el => (el.getAttribute("aria-label") || "").trim()).filter(Boolean)
-    );
-    /* duplikátumok ki */
-    names = [...new Set(names)].filter(n => n && n.length > 1 && !/^Fotó|^Photo/i.test(n));
+    /* nevek kinyerése – több stratégiával, mert a Google DOM-ja változik */
+    let names = await page.$$eval('[role="feed"]', feeds => {
+      const f = feeds[0]; if (!f) return [];
+      const out = [];
+      // 1) hely-címsorok (a leggyakoribb)
+      f.querySelectorAll('.fontHeadlineSmall').forEach(e => { const t = (e.textContent || '').trim(); if (t) out.push(t); });
+      // 2) tartalék: linkek / cikkek aria-label-je
+      if (!out.length) {
+        f.querySelectorAll('a[aria-label], [role="article"][aria-label]').forEach(e => {
+          const t = (e.getAttribute('aria-label') || '').trim(); if (t) out.push(t);
+        });
+      }
+      return out;
+    });
+    /* tartalék az egész oldalon, ha a feed-szelektor nem fogott */
+    if (!names.length) {
+      names = await page.$$eval('.fontHeadlineSmall', els => els.map(e => (e.textContent || '').trim()).filter(Boolean));
+    }
+    /* duplikátumok + zaj ki */
+    names = [...new Set(names)].filter(n => n && n.length > 1 && !/^Fotó|^Photo|^Eredmények|^Results/i.test(n));
 
     /* geokódolás (udvarias 1 kérés/sec) */
     const places = [];
